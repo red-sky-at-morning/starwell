@@ -219,7 +219,7 @@ def get_server_tag(server:discord.Guild | int):
 def replace_tag_placeholders(server, tag:str, member:dict|str):
     if type(member) is str:
         member = get_member(member)
-    placeholders = re.findall(r"\$\S*(?::.{2}|\b)", tag)
+    placeholders = re.finditer(r"(%\S*[\.:])?([\$!]\S*(?::(.{2})|\b))", tag)
     for placeholder in placeholders:
         tag = replace_placeholder(server, tag, placeholder, member)
     print(tag)
@@ -229,30 +229,67 @@ def replace_tag_placeholders(server, tag:str, member:dict|str):
 # replace the above with [pronouns] if present, else replace with nothing
 # "$pronouns"
 # replace the above with pronouns if present, else replace with nothing
-def replace_placeholder(server, tag:str, placeholder:str, member:dict):
-    if ":" in placeholder:
-        key, brace = placeholder.split(":", 1)
-    else:
-        key = placeholder
-        brace = ""
-    if key[0] != "$":
+# %nick.$pronouns
+# replace the above with pronouns if nick is not present, otherwise do nothing
+# %nick:$pronouns
+
+# each match object
+# group 1: quantifier
+# group 2: replacer
+# group 3: braces
+def replace_placeholder(server, tag:str, placeholder:re.Match, member:dict) -> str:
+    # print(placeholder.groups())
+    text = placeholder.group(0)
+    pred = placeholder.group(1)
+    repl = placeholder.group(2)
+    brace = placeholder.group(3)
+    
+    if repl[0] not in ("$", "!"):
         return tag
-    key = key.removeprefix("$")
+    mode = repl[0]
+    repl = repl[1:]
+    if brace is None:
+        brace = ""
+    else:
+        repl = repl.removesuffix(f":{brace}")
     if len(brace) not in (0, 2):
         return tag
     
-    val = member.get(key, "")
-    if key == "name":
-        val = member.get("names", [])[member.get(key)]
-    if key == "nickname":
-        val = get_nickname(member, server)
+    repl_val = ""
+    if mode == "!":
+        repl_val = repl
+    if mode == "$":
+        repl_val = member.get(repl, "")
+        if repl == "name":
+            repl_val = member.get("names", [])[member.get(repl)]
+        if (repl == "nickname") or (repl == "nick"):
+            repl_val = get_nickname(member, server)
     
-    if not val:
-        return tag.replace(placeholder, "")
+    if pred is not None:
+        if pred[0] != "%":
+            return tag
+        pred = pred.removeprefix("%")
+        # this variable is backwards
+        invert = pred[-1] != "."
+        pred = pred.removesuffix(".")
+        pred = pred.removesuffix(":")
+        
+        pred_val = member.get(pred, "")
+        if pred == "name":
+            pred_val = member.get("names", [])[member.get(pred)]
+        if (pred == "nickname") or (pred == "nick"):
+            username = member.get("username")
+            pred_val = get_nickname(member, server) != username
+        
+        if bool(pred_val) != invert:
+            repl_val = ""
+    
+    if not repl_val:
+        return tag.replace(text, "")
     else:
         if brace:
-            return tag.replace(placeholder, f"{brace[0]}{val}{brace[1]}")
-        return tag.replace(placeholder, val)
+            return tag.replace(text, f"{brace[0]}{repl_val}{brace[1]}")
+        return tag.replace(text, repl_val)
 
 def set_server_tag(server:discord.Guild | int, tag:str|None):
     tags = members["meta"]["server_tags"]
@@ -320,7 +357,7 @@ def add_member(id:str) -> bool:
         json.dump(members, file)
     return True
 
-valid_keys:tuple = ("name", "names", "username", "pronouns", "avatar", "color", "desc", "about", "replacement", "tags", "presence", "status", "emoji", "nick", "id", "banner")
+valid_keys:tuple = ("name", "names", "username", "pronouns", "avatar", "color", "desc-short", "desc-long", "replacement", "tags", "presence", "status", "emoji", "nick", "id", "banner")
 def edit_member(id:str, key:str, val:any, **kwargs) -> str:
     if key not in valid_keys:
         return "invalid key"
@@ -363,7 +400,10 @@ def edit_member(id:str, key:str, val:any, **kwargs) -> str:
             if members["members"].get(id).get("nick", None) is None:
                 members["members"][id]["nick"] = {}
             if not val:
-                del members["members"][id]["nick"][server_id.__str__()]
+                if members["members"][id]["nick"][server_id.__str__()]:
+                    del members["members"][id]["nick"][server_id.__str__()]
+                else:
+                    return 0
             else:
                 members["members"][id]["nick"][server_id.__str__()] = val
         case "id":

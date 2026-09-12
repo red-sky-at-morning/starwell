@@ -38,8 +38,8 @@ def handle(command: list[str], user_id, message):
                 return [{"type":"message","message":"You cannot change sheaf integration modes!","except":True}]
             else:
                 return set_sheaf_mode(command[1])
-        case "_":
-            return [{"type":"message","message":"I don't know how to do that! Try `&sheaf status`","except":True}]
+        case _:
+            return [{"type":"call","call":get_sheaf_status,"wait_type":None,"message":message}]
 
 def check_user_id(id):
     return (id in trusted_ids)

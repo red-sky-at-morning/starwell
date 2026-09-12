@@ -173,7 +173,8 @@ async def presence(self:discord.Client, item:list[dict]|None, channel:discord.Te
         emoji += self.curr_member.get("emoji", initial)
         for member in self.sheaf_status.get("members", []):
             if not member == self.curr_member:
-                emoji += member.get("emoji")
+                initial = member.get("names", [])[member.get("name")][0].upper()
+                emoji += member.get("emoji", initial)
     else:
         emoji += self.curr_member.get("emoji", "")
         if self.blur and self.ap:

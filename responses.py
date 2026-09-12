@@ -75,12 +75,14 @@ def member_commands(command:list[str], message:discord.Message, channel_id:int, 
             response += [{"type":"message","message":f"Server tag changed to `{tag}`", "except":True}]
         case "setfront":
             if len(command) <= 2:
-                response += [{"type": "webhook", "id":None, "default":True}]
+                id = None
             else:
-                response += [{"type":"webhook", "id":command[1], "default":True}]
+                id = command[1]
+            response += [{"type": "webhook", "id":id, "default":True}]
+            response += [{"type":"message","message":f"{members.get_member(id).get("names")[members.get_member(id).get("name")]} is now in front.","except":True}]
         case "nick":
             if members.get_member(command[1]) is None:
-                response += members.handle_usermod(members.get_member_by_username(curr.get("username")), ["nick", command[-1].removeprefix(f"{command[0]}").strip()], "edit", message.guild.id)
+                response += members.handle_usermod(members.get_member_by_username(curr.get("username")), ["nick", command[-1].removeprefix(command[0]).strip()], "edit", message.guild.id)
             else:
                 response += members.handle_usermod(command[1], ["nick", command[-1].removeprefix(f"{command[0]} {command[1]}").strip()], "edit", message.guild.id)
         case "useradd":
