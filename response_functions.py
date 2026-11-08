@@ -184,6 +184,6 @@ async def presence(self:discord.Client, item:list[dict]|None, channel:discord.Te
     
     presence = f"{emoji} | {presence}"
     print(f"presence changed!")
-    print(f"old presence: {self.activity}")
+    # print(f"old presence: {self.activity}")
     print(f"new presence: {presence}")
     await self.change_presence(activity=discord.CustomActivity(name=presence))

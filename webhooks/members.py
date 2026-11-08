@@ -224,7 +224,7 @@ def list_all(server:discord.Guild) -> list[dict]:
         nick = get_nickname_by_id(key, server)
         if nick is not None:
             username = f"@{nick}"
-        member_list.append(f"`{key}`: {member.get("names", "")[member.get("name")]} ({member.get("pronouns", "none set")}) {username} {f'\n- *{member.get("desc-short", "")}*' if member.get("desc-short", None) is not None else ""}")
+        member_list.append(f"[`{key}`]: {username} / {member.get("names", "")[member.get("name")]} ({member.get("pronouns", "none set")})")
 
     hidden_members = filter_members(lambda x, y: ("no-list" in y.get("tags-util", [])))
 
@@ -240,10 +240,14 @@ def list_all(server:discord.Guild) -> list[dict]:
     
     colors = list(member.get("color", "#5b6078") for member in filter_members(lambda x, y: not "no-list" in y.get("tags-util", [])).values())
     color = random.randint(0, len(colors)-1)
+
+    desc += "\n\n**Members:**\n"
+    desc += "\n".join(member_list)
+    
     embed = discord.Embed(color=discord.Color.from_str(colors[color]), title=f"The Daybreak System",description=desc)
     
-    member_list = "\n".join(member_list)
-    embed.add_field(name="Members", value=member_list)
+    # member_list = 
+    # print(len(member_list))
     
     embed.set_footer(text="To see more information about a member, use &member <id>. \nIds are listed before information about a member.")
 
