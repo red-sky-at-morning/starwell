@@ -2,6 +2,8 @@ import json
 import random
 import discord
 import re
+import datetime
+import dateparser
 
 with open("webhooks/meta/members.json", "r") as file:
     members:dict = json.load(file)
@@ -52,7 +54,7 @@ def handle(command:list[str], curr:dict, default:dict, ap:bool, message:discord.
         case _:
             return member_info(command[1].lower(), message.guild)
 
-# funcs for listing
+# helpers
 
 def filter_members(func) -> dict:
     out = {}
@@ -60,6 +62,160 @@ def filter_members(func) -> dict:
         if func(key, member):
             out[key] = member
     return out
+
+def check_birthday_id(id) -> bool:
+    member = get_member(id)
+    return check_birthday(member)
+
+def check_birthday(member) -> bool:
+    if member.get("birthday", None) is None:
+        return False
+    date = dateparser.parse(member.get("birthday")).date()
+    today = datetime.datetime.today().date()
+    if (date == today):
+        return True
+
+def get_nickname_by_id(id:str, server:discord.Guild):
+    member = members["members"].get(id)
+    return get_nickname(member, server)
+
+def get_nickname(member:dict, server:discord.Guild):
+    if "copy-nick" in member.get("tags-util", []):
+        # print(server)
+        id = members["meta"].get("user_id", -1)
+        user = server.get_member(id)
+        # print(server.members)
+        return user.nick if user.nick is not None else user.global_name
+    
+    return member.get("nick", {}).get(server.id.__str__(), member.get("username"))
+
+def get_server_tag(server:discord.Guild | int):
+    tags = members["meta"].get("server_tags", {})
+    if type(server) is discord.Guild:
+        return tags.get(server.id.__str__(), members["meta"].get("default_tag"))
+    if type(server) is int:
+        return tags.get(server.__str__(), members["meta"].get("default_tag"))
+
+# (name, username (uname), username-if-nick, username-nickname, pronouns, emoji)
+def replace_tag_placeholders(server, tag:str, member:dict|str):
+    if type(member) is str:
+        member = get_member(member)
+    placeholders = re.finditer(r"(%\S*[\.:])?([\$!]\S*(?::(.{2})|\b))", tag)
+    for placeholder in placeholders:
+        tag = replace_placeholder(server, tag, placeholder, member)
+    print(tag)
+    return tag
+
+# "$pronouns:[]"
+# replace the above with [pronouns] if present, else replace with nothing
+# "$pronouns"
+# replace the above with pronouns if present, else replace with nothing
+# %nick.$pronouns
+# replace the above with pronouns if nick is not present, otherwise do nothing
+# %nick:$pronouns
+
+# each match object
+# group 1: quantifier
+# group 2: replacer
+# group 3: braces
+def replace_placeholder(server, tag:str, placeholder:re.Match, member:dict) -> str:
+    # print(placeholder.groups())
+    text = placeholder.group(0)
+    pred = placeholder.group(1)
+    repl = placeholder.group(2)
+    brace = placeholder.group(3)
+    
+    if repl[0] not in ("$", "!"):
+        return tag
+    mode = repl[0]
+    repl = repl[1:]
+    if brace is None:
+        brace = ""
+    else:
+        repl = repl.removesuffix(f":{brace}")
+    if len(brace) not in (0, 2):
+        return tag
+    
+    repl_val = ""
+    if mode == "!":
+        repl_val = repl
+    if mode == "$":
+        repl_val = member.get(repl, "")
+        if repl == "name":
+            repl_val = member.get("names", [])[member.get(repl)]
+        if (repl == "nickname") or (repl == "nick"):
+            repl_val = get_nickname(member, server)
+        if (repl == "birthday"):
+            if check_birthday(member):
+                repl_val = "🎉"
+            else:
+                repl_val = ""
+    
+    if pred is not None:
+        if pred[0] != "%":
+            return tag
+        pred = pred.removeprefix("%")
+        # this variable is backwards
+        invert = pred[-1] != "."
+        pred = pred.removesuffix(".")
+        pred = pred.removesuffix(":")
+        
+        pred_val = member.get(pred, "")
+        if pred == "name":
+            pred_val = member.get("names", [])[member.get(pred)]
+        if (pred == "nickname") or (pred == "nick"):
+            username = member.get("username")
+            pred_val = get_nickname(member, server) != username
+        if (pred == "birhday"):
+            pred_val = check_birthday(member)
+        
+        if bool(pred_val) != invert:
+            repl_val = ""
+    
+    if not repl_val:
+        return tag.replace(text, "")
+    else:
+        if brace:
+            return tag.replace(text, f"{brace[0]}{repl_val}{brace[1]}")
+        return tag.replace(text, repl_val)
+
+def set_server_tag(server:discord.Guild | int, tag:str|None):
+    tags = members["meta"]["server_tags"]
+    
+    if type(server) is discord.Guild:
+        id = server.id.__str__()
+    if type(server) is int:
+        id = server.__str__()
+    
+    if not tag:
+        if tags.get(id, None):
+            del tags[id]
+    else:
+        tags[id] = tag
+    
+    with open("webhooks/meta/members.json", "w") as file:
+        json.dump(members, file)
+
+def get_member(id:str) -> dict | None:
+    return members["members"].get(id, None)
+
+def get_member_by_username(username:str) -> str:
+    for key, val in members["members"].items():
+        if val.get("username", "") == username:
+            return key
+
+def get_front(curr:dict, default:dict, ap:bool) -> str:
+    if ap:
+        return get_member_by_username(curr.get("username"))
+    else:
+        return get_member_by_username(default.get("username"))
+
+def get_all_replacements() -> dict:
+    out = {name:item.get("replacement", None) for name, item in members["members"].items()}
+    out["blur"] = members["meta"].get("blur_repl")
+    return out
+
+
 
 def list_all(server:discord.Guild) -> list[dict]:
     member_list = []
@@ -145,8 +301,6 @@ def show_by_tag(server:discord.Guild, tag:str) -> list[dict]:
         response += member_info(key, server)
     return response
 
-# helpers
-
 def member_info(id:str, server:discord.Guild) -> list[dict]:
     member = members["members"].get(id, None)
     if not member:
@@ -180,6 +334,14 @@ def member_info(id:str, server:discord.Guild) -> list[dict]:
         embed.add_field(name="Status", value=presence, inline=False)
     if member.get("replacement"):
         embed.add_field(name="Text", value=member.get("replacement"), inline=False)
+    
+    if member.get("birthday"):
+        # print(member.get("birthday"))
+        date = dateparser.parse(member.get("birthday"))
+        is_birthday = check_birthday(member)
+        # print(datetime.datetime.strptime(member.get("birthday"), "%F"))
+        embed.add_field(name="Birthday", value=f"{date.strftime("%b %d")}{" 🎉" if is_birthday else ""}")
+        
     desc = ""
     if member.get("tags-util"):
         desc += f"Util: {str(member.get("tags-util")).strip("[]").replace("'", "")}"
@@ -193,139 +355,6 @@ def member_info(id:str, server:discord.Guild) -> list[dict]:
         embed.set_footer(text=desc)
 
     return [{"type":"message","message":"","embed":[embed], "except":True}]
-
-def get_nickname_by_id(id:str, server:discord.Guild):
-    member = members["members"].get(id)
-    return get_nickname(member, server)
-
-def get_nickname(member:dict, server:discord.Guild):
-    if "copy-nick" in member.get("tags-util", []):
-        # print(server)
-        id = members["meta"].get("user_id", -1)
-        user = server.get_member(id)
-        # print(server.members)
-        return user.nick if user.nick is not None else user.global_name
-    
-    return member.get("nick", {}).get(server.id.__str__(), member.get("username"))
-
-def get_server_tag(server:discord.Guild | int):
-    tags = members["meta"].get("server_tags", {})
-    if type(server) is discord.Guild:
-        return tags.get(server.id.__str__(), "")
-    if type(server) is int:
-        return tags.get(server.__str__(), "")
-
-# (name, username (uname), username-if-nick, username-nickname, pronouns, emoji)
-def replace_tag_placeholders(server, tag:str, member:dict|str):
-    if type(member) is str:
-        member = get_member(member)
-    placeholders = re.finditer(r"(%\S*[\.:])?([\$!]\S*(?::(.{2})|\b))", tag)
-    for placeholder in placeholders:
-        tag = replace_placeholder(server, tag, placeholder, member)
-    print(tag)
-    return tag
-
-# "$pronouns:[]"
-# replace the above with [pronouns] if present, else replace with nothing
-# "$pronouns"
-# replace the above with pronouns if present, else replace with nothing
-# %nick.$pronouns
-# replace the above with pronouns if nick is not present, otherwise do nothing
-# %nick:$pronouns
-
-# each match object
-# group 1: quantifier
-# group 2: replacer
-# group 3: braces
-def replace_placeholder(server, tag:str, placeholder:re.Match, member:dict) -> str:
-    # print(placeholder.groups())
-    text = placeholder.group(0)
-    pred = placeholder.group(1)
-    repl = placeholder.group(2)
-    brace = placeholder.group(3)
-    
-    if repl[0] not in ("$", "!"):
-        return tag
-    mode = repl[0]
-    repl = repl[1:]
-    if brace is None:
-        brace = ""
-    else:
-        repl = repl.removesuffix(f":{brace}")
-    if len(brace) not in (0, 2):
-        return tag
-    
-    repl_val = ""
-    if mode == "!":
-        repl_val = repl
-    if mode == "$":
-        repl_val = member.get(repl, "")
-        if repl == "name":
-            repl_val = member.get("names", [])[member.get(repl)]
-        if (repl == "nickname") or (repl == "nick"):
-            repl_val = get_nickname(member, server)
-    
-    if pred is not None:
-        if pred[0] != "%":
-            return tag
-        pred = pred.removeprefix("%")
-        # this variable is backwards
-        invert = pred[-1] != "."
-        pred = pred.removesuffix(".")
-        pred = pred.removesuffix(":")
-        
-        pred_val = member.get(pred, "")
-        if pred == "name":
-            pred_val = member.get("names", [])[member.get(pred)]
-        if (pred == "nickname") or (pred == "nick"):
-            username = member.get("username")
-            pred_val = get_nickname(member, server) != username
-        
-        if bool(pred_val) != invert:
-            repl_val = ""
-    
-    if not repl_val:
-        return tag.replace(text, "")
-    else:
-        if brace:
-            return tag.replace(text, f"{brace[0]}{repl_val}{brace[1]}")
-        return tag.replace(text, repl_val)
-
-def set_server_tag(server:discord.Guild | int, tag:str|None):
-    tags = members["meta"]["server_tags"]
-    
-    if type(server) is discord.Guild:
-        id = server.id.__str__()
-    if type(server) is int:
-        id = server.__str__()
-    
-    if not tag:
-        if tags.get(id, None):
-            del tags[id]
-    else:
-        tags[id] = tag
-    
-    with open("webhooks/meta/members.json", "w") as file:
-        json.dump(members, file)
-
-def get_member(id:str) -> dict | None:
-    return members["members"].get(id, None)
-
-def get_member_by_username(username:str) -> str:
-    for key, val in members["members"].items():
-        if val.get("username", "") == username:
-            return key
-
-def get_front(curr:dict, default:dict, ap:bool) -> str:
-    if ap:
-        return get_member_by_username(curr.get("username"))
-    else:
-        return get_member_by_username(default.get("username"))
-
-def get_all_replacements() -> dict:
-    out = {name:item.get("replacement", None) for name, item in members["members"].items()}
-    out["blur"] = members["meta"].get("blur_repl")
-    return out
 
 # usermods
 
@@ -357,7 +386,7 @@ def add_member(id:str) -> bool:
         json.dump(members, file)
     return True
 
-valid_keys:tuple = ("name", "names", "username", "pronouns", "avatar", "color", "desc-short", "desc-long", "replacement", "tags", "presence", "status", "emoji", "nick", "id", "banner")
+valid_keys:tuple = ("name", "names", "username", "pronouns", "avatar", "color", "desc-short", "desc-long", "replacement", "tags", "presence", "status", "emoji", "nick", "id", "banner", "birthday")
 def edit_member(id:str, key:str, val:any, **kwargs) -> str:
     if key not in valid_keys:
         return "invalid key"
@@ -406,6 +435,12 @@ def edit_member(id:str, key:str, val:any, **kwargs) -> str:
                     return 0
             else:
                 members["members"][id]["nick"][server_id.__str__()] = val
+        case "birthday":
+            date = dateparser.parse(val)
+            if date is None:
+                return 0
+            print(date.strftime("%F"))
+            members["members"][id][key] = date.strftime("%F")
         case "id":
             member_data = members["members"][id]
             del members["members"][id]
