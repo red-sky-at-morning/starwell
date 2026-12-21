@@ -16,9 +16,12 @@ with open("meta/SHEAF.txt") as file:
 async def startup(self) -> None:
     
     # remove sky from front if she's not here (we do still have to have Someone there by default, starwell doesn't support having nobody)
-    curr = httpx.get(f"https://many.skiesatmorning.com/v1/fronts/current", headers={
+    try:
+        curr = httpx.get(f"https://many.skiesatmorning.com/v1/fronts/current", headers={
             "Authorization": f"Bearer {API_KEY}"
         }).raise_for_status().json()
+    except httpx.HTTPStatusError as e:
+        return
     
     state = False
     # get the current members        

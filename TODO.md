@@ -1,2 +1,8 @@
 - other minor small improvements?
     - clean up codebase
+    - proxying in edge cases
+        - reproxying doesn't work in threads
+        - proxying doesn't work at all in voice channels
+    - improve emoji handling
+        - detect fakemojis and don't include them when attaching embeds
+        - turn fakemojis into real emojis?
